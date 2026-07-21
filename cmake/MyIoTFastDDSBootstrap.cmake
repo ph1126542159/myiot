@@ -1,74 +1,52 @@
 include("${CMAKE_CURRENT_LIST_DIR}/MyIoTBootstrapHelpers.cmake")
 
-function(myiot_prepare_foonathan_memory_vendor_source source_dir)
-    if(NOT WIN32)
-        return()
-    endif()
-
-    set(_vendor_cmakelists "${source_dir}/CMakeLists.txt")
-    if(NOT EXISTS "${_vendor_cmakelists}")
-        message(FATAL_ERROR "foonathan_memory_vendor CMakeLists.txt not found: ${_vendor_cmakelists}")
-    endif()
-
-    file(TO_CMAKE_PATH
-        "${CMAKE_CURRENT_LIST_DIR}/PatchFoonathanGetContainerNodeSizes.cmake"
-        _myiot_patch_script
-    )
-
-    file(READ "${_vendor_cmakelists}" _vendor_contents)
-    if(_vendor_contents MATCHES "MYIOT_PATCH_FOONATHAN_GET_CONTAINER_NODE_SIZES")
-        return()
-    endif()
-
-    set(_vendor_old "  UPDATE_COMMAND \"\"\n  CMAKE_ARGS")
-    set(_vendor_new
-"  UPDATE_COMMAND \"\"
-  PATCH_COMMAND
-    \"${CMAKE_COMMAND}\" -DINPUT_FILE=<SOURCE_DIR>/cmake/get_container_node_sizes.cmake -P \"${_myiot_patch_script}\" # MYIOT_PATCH_FOONATHAN_GET_CONTAINER_NODE_SIZES
-  CMAKE_ARGS")
-
-    string(FIND "${_vendor_contents}" "${_vendor_old}" _vendor_patch_pos)
-    if(_vendor_patch_pos EQUAL -1)
-        message(FATAL_ERROR
-            "Unable to inject foonathan_memory patch command into ${_vendor_cmakelists}."
-        )
-    endif()
-
-    string(REPLACE "${_vendor_old}" "${_vendor_new}" _vendor_contents "${_vendor_contents}")
-    file(WRITE "${_vendor_cmakelists}" "${_vendor_contents}")
-endfunction()
-
-myiot_bootstrap_require(MYIOT_BOOTSTRAP_DEPS_DIR)
-myiot_bootstrap_require(MYIOT_FASTDDS_PREFIX)
+myiot_bootstrap_require(MYIOT_BOOTSTRAP_INSTALL_PREFIX)
+myiot_bootstrap_require(MYIOT_FASTDDS_SOURCE_ROOT)
+myiot_bootstrap_require(MYIOT_FASTDDS_BUILD_ROOT)
 myiot_bootstrap_require(MYIOT_FASTDDS_VERSION)
 myiot_bootstrap_require(MYIOT_FASTCDR_VERSION)
-myiot_bootstrap_require(MYIOT_FOONATHAN_MEMORY_VENDOR_VERSION)
+myiot_bootstrap_require(MYIOT_FOONATHAN_MEMORY_VERSION)
 
-set(_myiot_foonathan_source_dir "${MYIOT_BOOTSTRAP_DEPS_DIR}/foonathan_memory_vendor")
-set(_myiot_fastcdr_source_dir "${MYIOT_BOOTSTRAP_DEPS_DIR}/Fast-CDR")
-set(_myiot_fastdds_source_dir "${MYIOT_BOOTSTRAP_DEPS_DIR}/Fast-DDS")
-
-myiot_bootstrap_clone_if_missing(
-    "${_myiot_foonathan_source_dir}"
-    "https://github.com/eProsima/foonathan_memory_vendor.git"
-    "${MYIOT_FOONATHAN_MEMORY_VENDOR_VERSION}"
-    "foonathan_memory_vendor"
+file(MAKE_DIRECTORY
+    "${MYIOT_FASTDDS_SOURCE_ROOT}"
+    "${MYIOT_FASTDDS_BUILD_ROOT}"
+    "${MYIOT_BOOTSTRAP_INSTALL_PREFIX}"
 )
-myiot_prepare_foonathan_memory_vendor_source("${_myiot_foonathan_source_dir}")
+
+string(REGEX REPLACE "^v" "" _myiot_foonathan_version
+    "${MYIOT_FOONATHAN_MEMORY_VERSION}")
+string(REGEX REPLACE "^v" "" _myiot_fastcdr_version
+    "${MYIOT_FASTCDR_VERSION}")
+string(REGEX REPLACE "^v" "" _myiot_fastdds_version
+    "${MYIOT_FASTDDS_VERSION}")
+
+set(_myiot_foonathan_source
+    "${MYIOT_FASTDDS_SOURCE_ROOT}/foonathan-memory-${_myiot_foonathan_version}")
+set(_myiot_fastcdr_source
+    "${MYIOT_FASTDDS_SOURCE_ROOT}/Fast-CDR-${_myiot_fastcdr_version}")
+set(_myiot_fastdds_source
+    "${MYIOT_FASTDDS_SOURCE_ROOT}/Fast-DDS-${_myiot_fastdds_version}")
+
 myiot_bootstrap_clone_if_missing(
-    "${_myiot_fastcdr_source_dir}"
+    "${_myiot_foonathan_source}"
+    "https://github.com/foonathan/memory.git"
+    "${MYIOT_FOONATHAN_MEMORY_VERSION}"
+    "foonathan-memory"
+)
+myiot_bootstrap_clone_if_missing(
+    "${_myiot_fastcdr_source}"
     "https://github.com/eProsima/Fast-CDR.git"
     "${MYIOT_FASTCDR_VERSION}"
     "Fast-CDR"
 )
 myiot_bootstrap_clone_if_missing(
-    "${_myiot_fastdds_source_dir}"
+    "${_myiot_fastdds_source}"
     "https://github.com/eProsima/Fast-DDS.git"
     "${MYIOT_FASTDDS_VERSION}"
     "Fast-DDS"
 )
 myiot_bootstrap_update_submodules(
-    "${_myiot_fastdds_source_dir}"
+    "${_myiot_fastdds_source}"
     "Fast-DDS"
     PATHS
         thirdparty/android-ifaddrs
@@ -77,38 +55,50 @@ myiot_bootstrap_update_submodules(
         thirdparty/tinyxml2
 )
 
-set(_myiot_fastdds_common_args
+set(_myiot_common_args
+    -DBUILD_SHARED_LIBS:BOOL=ON
     -DBUILD_TESTING:BOOL=OFF
 )
 
-if(WIN32)
-    list(APPEND _myiot_fastdds_common_args
-        -DEPROSIMA_EXTRA_CMAKE_CXX_FLAGS:STRING=/utf-8
-    )
-endif()
+myiot_bootstrap_configure_build_install(
+    "foonathan-memory"
+    "${_myiot_foonathan_source}"
+    "${MYIOT_FASTDDS_BUILD_ROOT}/foonathan-memory-${_myiot_foonathan_version}"
+    EXTRA_CMAKE_ARGS
+        ${_myiot_common_args}
+        -DFOONATHAN_MEMORY_BUILD_EXAMPLES:BOOL=OFF
+        -DFOONATHAN_MEMORY_BUILD_TESTS:BOOL=OFF
+        -DFOONATHAN_MEMORY_BUILD_TOOLS:BOOL=OFF
+)
 
 myiot_bootstrap_configure_build_install(
-    "foonathan_memory_vendor"
-    "${_myiot_foonathan_source_dir}"
-    "${MYIOT_BOOTSTRAP_DEPS_DIR}/foonathan_memory_vendor-build"
-    EXTRA_CMAKE_ARGS
-        ${_myiot_fastdds_common_args}
-)
-myiot_bootstrap_configure_build_install(
     "Fast-CDR"
-    "${_myiot_fastcdr_source_dir}"
-    "${MYIOT_BOOTSTRAP_DEPS_DIR}/Fast-CDR-build"
+    "${_myiot_fastcdr_source}"
+    "${MYIOT_FASTDDS_BUILD_ROOT}/fastcdr-${_myiot_fastcdr_version}"
     EXTRA_CMAKE_ARGS
-        ${_myiot_fastdds_common_args}
+        ${_myiot_common_args}
 )
+
 myiot_bootstrap_configure_build_install(
     "Fast-DDS"
-    "${_myiot_fastdds_source_dir}"
-    "${MYIOT_BOOTSTRAP_DEPS_DIR}/Fast-DDS-build"
+    "${_myiot_fastdds_source}"
+    "${MYIOT_FASTDDS_BUILD_ROOT}/fastdds-${_myiot_fastdds_version}"
     EXTRA_CMAKE_ARGS
-        ${_myiot_fastdds_common_args}
-        -DTHIRDPARTY:STRING=ON
-        -DTHIRDPARTY_Asio:STRING=ON
-        -DTHIRDPARTY_TinyXML2:STRING=ON
+        ${_myiot_common_args}
+        -DCOMPILE_EXAMPLES:BOOL=OFF
+        -DCOMPILE_TOOLS:BOOL=OFF
+        -DTHIRDPARTY:BOOL=ON
+        -DTHIRDPARTY_Asio:BOOL=ON
+        -DTHIRDPARTY_TinyXML2:BOOL=ON
         -DTHIRDPARTY_UPDATE:BOOL=OFF
+        -Dfastcdr_DIR:PATH=${MYIOT_BOOTSTRAP_INSTALL_PREFIX}/lib/cmake/fastcdr
+        -Dfoonathan_memory_DIR:PATH=${MYIOT_BOOTSTRAP_INSTALL_PREFIX}/lib/foonathan_memory/cmake
 )
+
+unset(_myiot_common_args)
+unset(_myiot_foonathan_version)
+unset(_myiot_fastcdr_version)
+unset(_myiot_fastdds_version)
+unset(_myiot_foonathan_source)
+unset(_myiot_fastcdr_source)
+unset(_myiot_fastdds_source)

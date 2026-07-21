@@ -86,10 +86,21 @@ function(myiot_add_service_bundle)
     install(FILES "${bundle_file}" DESTINATION ${CMAKE_INSTALL_LIBDIR}/bundles)
 endfunction()
 
-add_subdirectory(ProcessConsole)
-add_subdirectory(BundleWatcher)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_subdirectory(JNDM123AcquisitionAgent)
-else()
-    message(STATUS "Skipping services/JNDM123AcquisitionAgent because it is only supported for Linux targets.")
-endif()
+# A protocol-layer upgrade must leave exactly one version of each VDES bundle
+# in the runnable repository. Otherwise OSP has to resolve duplicate versions.
+install(CODE [[
+    file(GLOB old_vdes_bundles
+        "${CMAKE_INSTALL_PREFIX}/lib/bundles/io.jnvdes100a.vdes.*.bndl")
+    if(old_vdes_bundles)
+        file(REMOVE ${old_vdes_bundles})
+    endif()
+]])
+
+add_subdirectory(VDESCommon)
+add_subdirectory(VDESMAC)
+add_subdirectory(VDESDLS)
+add_subdirectory(VDESLME)
+add_subdirectory(VDESNetwork)
+add_subdirectory(VDESTransport)
+add_subdirectory(VDESApplication)
+add_subdirectory(VDESGateway)

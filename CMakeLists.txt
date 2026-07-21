@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(MyIoT LANGUAGES C CXX)
+project(JNVDES100A_VDES LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 
@@ -85,14 +85,11 @@ set(MYIOT_DEPS_DIR
     "${CMAKE_BINARY_DIR}/deps"
     CACHE PATH "Directory used to download and build third-party dependencies")
 
-option(MYIOT_ENABLE_FASTDDS_BOOTSTRAP "Download and build Fast-DDS when it is not available locally" ON)
 option(MYIOT_ENABLE_OPENTELEMETRY "Enable OpenTelemetry C++ integration targets" OFF)
 option(MYIOT_ENABLE_OPENTELEMETRY_BOOTSTRAP "Download and build official OpenTelemetry C++ when it is not available locally" ON)
+option(MYIOT_ENABLE_FASTDDS_BOOTSTRAP "Download and build Fast-DDS dependencies when they are not available" ON)
 option(MYIOT_BOOTSTRAP_SHOW_PROGRESS "Stream third-party download/build/install progress live in the configure output" ON)
 
-set(MYIOT_FASTDDS_VERSION "v3.3.0" CACHE STRING "Fast-DDS version to bootstrap when missing")
-set(MYIOT_FASTCDR_VERSION "v2.3.0" CACHE STRING "Fast-CDR version paired with the selected Fast-DDS version")
-set(MYIOT_FOONATHAN_MEMORY_VENDOR_VERSION "v1.3.1" CACHE STRING "foonathan_memory_vendor version paired with the selected Fast-DDS version")
 set(MYIOT_OPENTELEMETRY_VERSION "v1.26.0" CACHE STRING "Official OpenTelemetry C++ tag to bootstrap when missing")
 set(MYIOT_OPENTELEMETRY_PACKAGE_VERSION "1.26.0" CACHE STRING "Official OpenTelemetry C++ package version paired with the selected source tag")
 set(MYIOT_OPENTELEMETRY_SOURCE_DIR
@@ -103,10 +100,8 @@ option(MYIOT_OPENTELEMETRY_ENABLE_RESOURCE_DETECTORS "Enable OpenTelemetry resou
 option(MYIOT_OPENTELEMETRY_ENABLE_OTLP_HTTP_EXPORTER "Enable OpenTelemetry OTLP HTTP exporters" ON)
 
 option(MYIOT_ENABLE_MACCHINA_PLATFORM "Build selected macchina.io platform modules" ON)
-option(MYIOT_ENABLE_WEBUI "Build Web UI bundles" ON)
 option(MYIOT_ENABLE_JS_MODULES "Build JS/V8-related platform modules" OFF)
 option(MYIOT_ENABLE_POCO_BOOTSTRAP "Download and build official Poco when it is not available locally" ON)
-option(MYIOT_ENABLE_HTTPS_BUNDLES "Build HTTPS-related OSP bundles" OFF)
 option(MYIOT_ENABLE_DATA_MODULES "Build Poco Data/DataSQLite/ActiveRecord modules and OSP data bundles" OFF)
 
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
@@ -127,6 +122,16 @@ set(MYIOT_POCO_PACKAGE_VERSION "1.11.6" CACHE STRING "Official Poco package vers
 set(MYIOT_POCO_SOURCE_DIR
     "${MYIOT_DEPS_DIR}/Poco"
     CACHE PATH "Directory used to download the official Poco source tree")
+
+set(MYIOT_FASTDDS_VERSION "v2.6.11" CACHE STRING "Fast-DDS tag used by the VDES runtime")
+set(MYIOT_FASTCDR_VERSION "v1.0.28" CACHE STRING "Fast-CDR tag paired with Fast-DDS")
+set(MYIOT_FOONATHAN_MEMORY_VERSION "v0.7-1" CACHE STRING "foonathan-memory tag paired with Fast-DDS")
+set(JNVDES_FASTDDS_ROOT "/data/petalinux/deps/install/fastdds-2.6.11-aarch64"
+    CACHE PATH "Fast-DDS installation prefix")
+set(MYIOT_FASTDDS_SOURCE_ROOT "/data/petalinux/deps/src"
+    CACHE PATH "Server-side source cache for Fast-DDS dependencies")
+set(MYIOT_FASTDDS_BUILD_ROOT "/data/petalinux/deps/build"
+    CACHE PATH "Server-side build cache for Fast-DDS dependencies")
 set(MYIOT_POCO_COMPONENTS
     Foundation
     XML
@@ -162,10 +167,13 @@ list(PREPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_INSTALL_PREFIX}")
 
 include(MyIoTThirdPartyCommon)
-include(MyIoTFastDDS)
 include(MyIoTOpenSSL)
 include(MyIoTOpenTelemetry)
 include(MyIoTPoco)
+include(MyIoTFastDDS)
+install(DIRECTORY "${JNVDES_FASTDDS_ROOT}/lib/"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    FILES_MATCHING PATTERN "*.so*")
 
 set(MYIOT_OSP_BUNDLE_CREATOR_COMMAND "$<TARGET_FILE:OSPBundleCreator>")
 if(CMAKE_CROSSCOMPILING)
@@ -187,7 +195,6 @@ if(MYIOT_ENABLE_MACCHINA_PLATFORM)
     if(EXISTS "${MACCHINA_PLATFORM_DIR}/CodeGeneration"
        AND EXISTS "${MACCHINA_PLATFORM_DIR}/Geo"
        AND EXISTS "${MACCHINA_PLATFORM_DIR}/Serial"
-       AND EXISTS "${MACCHINA_PLATFORM_DIR}/WebTunnel"
        AND EXISTS "${MACCHINA_PLATFORM_DIR}/OSP")
         message(STATUS "Using vendored macchina.io platform extension sources at: ${MACCHINA_PLATFORM_DIR}")
     else()
@@ -204,37 +211,22 @@ if(MYIOT_ENABLE_MACCHINA_PLATFORM)
     add_subdirectory("${MACCHINA_PLATFORM_DIR}/CodeGeneration" "${CMAKE_BINARY_DIR}/platform/CodeGeneration")
     add_subdirectory("${MACCHINA_PLATFORM_DIR}/Geo" "${CMAKE_BINARY_DIR}/platform/Geo")
     add_subdirectory("${MACCHINA_PLATFORM_DIR}/Serial" "${CMAKE_BINARY_DIR}/platform/Serial")
-    add_subdirectory("${MACCHINA_PLATFORM_DIR}/WebTunnel" "${CMAKE_BINARY_DIR}/platform/WebTunnel")
     add_subdirectory("${MACCHINA_PLATFORM_DIR}/OSP" "${CMAKE_BINARY_DIR}/platform/OSP")
     if(MYIOT_ENABLE_OPENTELEMETRY)
         add_subdirectory("${CMAKE_SOURCE_DIR}/platform/OpenTelemetry" "${CMAKE_BINARY_DIR}/platform/OpenTelemetry")
-        if(TARGET OSPWeb AND TARGET Poco::OpenTelemetry)
-            target_link_libraries(OSPWeb PUBLIC Poco::OpenTelemetry)
-        endif()
-        if(TARGET OSP_Web_Bundle AND TARGET Poco::OpenTelemetry)
-            target_link_libraries(OSP_Web_Bundle PRIVATE Poco::OpenTelemetry)
-        endif()
     endif()
 
     set(MYIOT_PLATFORM_TARGETS
         CodeGeneration
         Geo
         Serial
-        WebTunnel
         OSP
-        OSPWeb
-        OSPWebEvent
         OSPUnit
         OSP_Core_Bundle
-        OSP_BundleAdmin_Bundle
         OSPBundleCreator
         OSPCodeCacheUtility
         OSP_Net_Bundle
-        OSP_SimpleAuth_Bundle
         OSPStripBundle
-        OSP_Web_Bundle
-        OSP_WebEvent_Bundle
-        OSP_WebServer_Bundle
     )
 
     if(TARGET OpenTelemetry)
@@ -248,14 +240,6 @@ if(MYIOT_ENABLE_MACCHINA_PLATFORM)
             OSP_ActiveRecord_Bundle
             OSP_Data_Bundle
             OSP_Data_SQLite_Bundle
-        )
-    endif()
-
-    if(MYIOT_ENABLE_HTTPS_BUNDLES)
-        list(APPEND MYIOT_PLATFORM_TARGETS
-            OSP_Crypto_Bundle
-            OSP_NetSSL_Bundle
-            OSP_SecureWebServer_Bundle
         )
     endif()
 
@@ -277,10 +261,7 @@ if(MYIOT_ENABLE_MACCHINA_PLATFORM)
             Poco::CodeGeneration
             Poco::Geo
             Poco::Serial
-            Poco::WebTunnel
             Poco::OSP
-            Poco::OSPWeb
-            Poco::OSPWebEvent
             Poco::OSPUnit
     )
 
@@ -313,8 +294,5 @@ if(MYIOT_ENABLE_MACCHINA_PLATFORM)
     )
 endif()
 
-if(MYIOT_ENABLE_WEBUI)
-    add_subdirectory(webUI)
-endif()
 add_subdirectory(services)
 add_subdirectory(server)

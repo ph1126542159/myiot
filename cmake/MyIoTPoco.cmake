@@ -90,7 +90,7 @@ unset(_myiot_poco_component)
 if(NOT Poco_FOUND
    AND _myiot_local_poco_can_import_targets
    AND EXISTS "${_myiot_local_cppunit_release}"
-   AND EXISTS "${CMAKE_BINARY_DIR}/staging/cmake/PocoCppUnitTargets.cmake")
+   AND EXISTS "${_myiot_local_poco_config_dir}/PocoCppUnitTargets.cmake")
     foreach(_myiot_poco_component IN LISTS _myiot_local_poco_target_components)
         include("${_myiot_local_poco_targets_dir}/Poco${_myiot_poco_component}Targets.cmake")
     endforeach()
@@ -124,13 +124,34 @@ if(NOT Poco_FOUND AND MYIOT_ENABLE_POCO_BOOTSTRAP)
         DEFINITIONS ${_myiot_poco_bootstrap_defs}
     )
 
-    set(Poco_DIR "${_myiot_local_poco_config_dir}")
-    find_package(
-        Poco CONFIG REQUIRED
-        COMPONENTS ${MYIOT_POCO_COMPONENTS}
-        NO_DEFAULT_PATH
-        PATHS "${_myiot_local_poco_config_dir}"
-    )
+    set(_myiot_local_poco_can_import_targets TRUE)
+    foreach(_myiot_poco_component IN LISTS _myiot_local_poco_target_components)
+        if(NOT EXISTS "${_myiot_local_poco_targets_dir}/Poco${_myiot_poco_component}Targets.cmake")
+            set(_myiot_local_poco_can_import_targets FALSE)
+            break()
+        endif()
+    endforeach()
+    unset(_myiot_poco_component)
+
+    if(EXISTS "${_myiot_local_poco_config_dir}/PocoConfig.cmake")
+        set(Poco_DIR "${_myiot_local_poco_config_dir}")
+        find_package(
+            Poco CONFIG REQUIRED
+            COMPONENTS ${MYIOT_POCO_COMPONENTS}
+            NO_DEFAULT_PATH
+            PATHS "${_myiot_local_poco_config_dir}"
+        )
+    elseif(_myiot_local_poco_can_import_targets)
+        foreach(_myiot_poco_component IN LISTS _myiot_local_poco_target_components)
+            include("${_myiot_local_poco_targets_dir}/Poco${_myiot_poco_component}Targets.cmake")
+        endforeach()
+        unset(_myiot_poco_component)
+        set(Poco_DIR "${_myiot_local_poco_targets_dir}")
+        set(Poco_FOUND TRUE)
+        message(STATUS "Using direct Poco imported targets after bootstrap: ${Poco_DIR}")
+    else()
+        message(FATAL_ERROR "Poco bootstrap completed but no importable CMake targets were installed.")
+    endif()
 elseif(NOT Poco_FOUND)
     message(FATAL_ERROR "Official Poco was not found under ${CMAKE_INSTALL_PREFIX} and MYIOT_ENABLE_POCO_BOOTSTRAP is OFF.")
 endif()

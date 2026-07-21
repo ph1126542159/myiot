@@ -1,5 +1,5 @@
-build*
-!scripts/build-petalinux-jndm123.sh
+/build*/
+.tools/
 
 .vs/
 .vscode/
@@ -15,10 +15,6 @@ build*
 
 CMakeUserPresets.json
 
-webUI/*/ui/node_modules/
-webUI/*/ui/dist/
-webUI/*/*/ui/node_modules/
-webUI/*/*/ui/dist/
 *.bak-
 
 Thumbs.db

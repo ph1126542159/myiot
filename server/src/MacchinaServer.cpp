@@ -17,6 +17,9 @@
 #include "Poco/Util/AbstractConfiguration.h"
 #include "Poco/Util/PropertyFileConfiguration.h"
 #include "Poco/OSP/OSPSubsystem.h"
+#include "Poco/OSP/BundleLoader.h"
+#include "Poco/OSP/Bundle.h"
+#include "Poco/OSP/BundleRepository.h"
 #include "Poco/OSP/ServiceRegistry.h"
 #include "Poco/DataURIStreamFactory.h"
 #include "Poco/ErrorHandler.h"
@@ -30,10 +33,19 @@
 #include "Poco/OpenTelemetry/TelemetryLoggingChannel.h"
 #include "Poco/OpenTelemetry/TelemetryService.h"
 #include "Poco/Path.h"
+#include "Poco/Glob.h"
+#include "Poco/DirectoryIterator.h"
+#include "Poco/Event.h"
 #include "Poco/SplitterChannel.h"
+#include "Poco/StringTokenizer.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <map>
+#include <set>
+#include <thread>
+#include <utility>
 
 
 using Poco::Util::ServerApplication;
@@ -72,6 +84,119 @@ public:
 	}
 
 protected:
+	using BundleSnapshot = std::map<std::string, std::pair<Poco::Timestamp::TimeVal, Poco::File::FileSize>>;
+
+	void addPathToBundleSnapshot(const std::string& path, BundleSnapshot& snapshot) const
+	{
+		Poco::File file(path);
+		if (!file.exists()) return;
+
+		Poco::Path normalized(path);
+		normalized.makeAbsolute();
+		const std::string key = normalized.toString();
+		snapshot[key] = std::make_pair(
+			file.getLastModified().epochMicroseconds(),
+			file.isFile() ? file.getSize() : 0);
+
+		if (file.isDirectory())
+		{
+			for (Poco::DirectoryIterator it(path), end; it != end; ++it)
+			{
+				if (!it->isHidden()) addPathToBundleSnapshot(it->path(), snapshot);
+			}
+		}
+	}
+
+	BundleSnapshot createBundleSnapshot(const std::string& repositories) const
+	{
+#ifdef POCO_OS_FAMILY_UNIX
+		const std::string separators(":;");
+#else
+		const std::string separators(";");
+#endif
+		Poco::StringTokenizer paths(
+			repositories,
+			separators,
+			Poco::StringTokenizer::TOK_IGNORE_EMPTY | Poco::StringTokenizer::TOK_TRIM);
+		BundleSnapshot snapshot;
+		for (const auto& path: paths)
+		{
+			Poco::File literal(path);
+			if (literal.exists())
+			{
+				addPathToBundleSnapshot(path, snapshot);
+				continue;
+			}
+
+			std::set<std::string> matches;
+#if defined(POCO_OS_FAMILY_WINDOWS)
+			Poco::Glob::glob(path, matches, Poco::Glob::GLOB_CASELESS);
+#else
+			Poco::Glob::glob(path, matches, Poco::Glob::GLOB_DEFAULT);
+#endif
+			for (const auto& match: matches) addPathToBundleSnapshot(match, snapshot);
+		}
+		return snapshot;
+	}
+
+	void reloadBundles(const std::string& repositories)
+	{
+		logger().information("Bundle repository changed; reloading bundles.");
+		auto& loader = _pOSP->bundleLoader();
+		loader.stopAllBundles();
+		loader.unloadAllBundles();
+
+		Poco::OSP::BundleRepository repository(
+			repositories,
+			loader,
+			_pOSP->getBundleFilter());
+		repository.loadBundles();
+		loader.resolveAllBundles();
+		loader.startAllBundles();
+		logger().information("Bundle repository reload completed.");
+	}
+
+	void monitorBundles(const std::string& repositories, long intervalMilliseconds)
+	{
+		BundleSnapshot applied = createBundleSnapshot(repositories);
+		BundleSnapshot pending;
+		bool hasPending = false;
+
+		while (!_bundleMonitorStop.tryWait(intervalMilliseconds))
+		{
+			try
+			{
+				BundleSnapshot current = createBundleSnapshot(repositories);
+				if (current == applied)
+				{
+					hasPending = false;
+					continue;
+				}
+
+				// Require two identical scans before loading. This prevents reading a
+				// bundle while it is still being copied into the repository.
+				if (!hasPending || current != pending)
+				{
+					pending = std::move(current);
+					hasPending = true;
+					continue;
+				}
+
+				reloadBundles(repositories);
+				applied = std::move(current);
+				hasPending = false;
+			}
+			catch (Poco::Exception& exc)
+			{
+				logger().error("Bundle repository reload failed: %s", exc.displayText());
+			}
+			catch (std::exception& exc)
+			{
+				logger().error("Bundle repository reload failed: %s", std::string(exc.what()));
+			}
+		}
+	}
+
 	void installTelemetryService()
 	{
 		if (_pTelemetryService) return;
@@ -109,8 +234,8 @@ protected:
 			}
 		};
 
-		const std::string defaultDeviceName = config().getString("webtunnel.deviceName", Poco::Environment::nodeName());
-		const std::string defaultDeviceId = config().getString("webtunnel.deviceId", defaultDeviceName);
+		const std::string defaultDeviceName = config().getString("vdes.device.name", Poco::Environment::nodeName());
+		const std::string defaultDeviceId = config().getString("vdes.device.id", defaultDeviceName);
 		addResourceAttribute(
 			"device.id",
 			config().getString("telemetry.resource.device.id", defaultDeviceId));
@@ -245,8 +370,7 @@ protected:
 
 		void exception(const Poco::Exception& exc)
 		{
-			// Don't log Poco::Net::ConnectionResetException and Poco::TimeoutException -
-			// getting too many of them from the web server.
+			// Connection reset and timeout are expected for external device links.
 			if (std::strcmp(exc.name(), "Connection reset by peer") != 0 &&
 			    std::strcmp(exc.name(), "Timeout") != 0)
 			{
@@ -315,7 +439,18 @@ protected:
 		configureOpenSSLRuntime();
 
 		ServerApplication::initialize(self);
-		installTelemetryService();
+
+		if (!_showHelp)
+		{
+			std::vector<Poco::OSP::Bundle::Ptr> loadedBundles;
+			_pOSP->bundleLoader().listBundles(loadedBundles);
+			logger().information("OSP runtime contains %z loaded bundle(s).", loadedBundles.size());
+			for (const auto& bundle: loadedBundles)
+			{
+				logger().information("OSP bundle: %s/%s state=%d.", bundle->symbolicName(),
+					bundle->version().toString(), static_cast<int>(bundle->state()));
+			}
+		}
 
 		if (!settingsPath.empty() && !_showHelp)
 		{
@@ -351,12 +486,10 @@ protected:
 				Poco::Environment::processorCount());
 		}
 
-		emitStartupTelemetry(settingsPath);
 	}
 
 	void uninitialize()
 	{
-		uninstallTelemetryService();
 		ServerApplication::uninitialize();
 	}
 
@@ -426,7 +559,24 @@ protected:
 	{
 		if (!_showHelp)
 		{
+			std::thread bundleMonitor;
+			if (config().getBool("osp.bundleMonitor.enabled", true))
+			{
+				const std::string repositories = config().getString(
+					"osp.bundleRepository",
+					config().expand("${application.dir}bundles"));
+				const long interval = std::max<long>(
+					250,
+					config().getInt("osp.bundleMonitor.intervalMilliseconds", 1000));
+				logger().information(
+					"Bundle repository monitor enabled for '%s' (interval %ld ms).",
+					repositories,
+					interval);
+				bundleMonitor = std::thread(&MacchinaServer::monitorBundles, this, repositories, interval);
+			}
 			waitForTerminationRequest();
+			_bundleMonitorStop.set();
+			if (bundleMonitor.joinable()) bundleMonitor.join();
 		}
 		return Application::EXIT_OK;
 	}
@@ -442,6 +592,7 @@ private:
 	bool _showHelp = false;
 	bool _skipDefaultConfig = false;
 	std::vector<std::string> _configs;
+	Poco::Event _bundleMonitorStop;
 };
 
 int main(int argc, char** argv)
