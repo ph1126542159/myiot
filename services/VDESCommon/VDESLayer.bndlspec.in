@@ -1,0 +1,25 @@
+<bundlespec>
+  <manifest>
+    <name>@VDES_LAYER_DISPLAY_NAME@</name>
+    <symbolicName>@MYIOT_SERVICE_BUNDLE_NAME@</symbolicName>
+    <version>@MYIOT_SERVICE_PACKAGE_VERSION@</version>
+    <vendor>JueNeng Technology</vendor>
+    <copyright>(c) 2026 JueNeng Technology</copyright>
+    <activator>
+      <class>JNVDES100A::VDES::@VDES_LAYER_ACTIVATOR_CLASS@</class>
+      <library>@MYIOT_SERVICE_BUNDLE_NAME@</library>
+    </activator>
+    <lazyStart>false</lazyStart>
+    <runLevel>@VDES_LAYER_RUN_LEVEL@</runLevel>
+    <dependency>
+      <symbolicName>osp.core</symbolicName>
+      <version>[1.0.0,3.0.0)</version>
+    </dependency>
+  </manifest>
+  <code>
+    bin/${osName}/${osArch}/*.so,
+    bin/${osName}/${osArch}/*.dylib,
+    bin/${osName}/${osArch}/*.dll,
+    bin/${osName}/${osArch}/*.pdb,
+  </code>
+</bundlespec>

@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(MyIoTPocoBootstrap LANGUAGES C CXX RC)
+project(MyIoTPocoBootstrap LANGUAGES C CXX)
+
+if(WIN32)
+    enable_language(RC)
+endif()
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)

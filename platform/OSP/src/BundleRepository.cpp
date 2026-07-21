@@ -117,12 +117,19 @@ void BundleRepository::loadBundles()
 void BundleRepository::loadBundles(const std::string& path, BundleMap& bundles)
 {
 	std::set<std::string> paths;
+	Poco::Path normalizedPath(path);
+	normalizedPath.makeAbsolute();
+	const std::string globPath = normalizedPath.toString();
 #if defined(POCO_OS_FAMILY_WINDOWS)
 	int options = Poco::Glob::GLOB_CASELESS;
 #else
 	int options = Poco::Glob::GLOB_DEFAULT;
 #endif
-	Poco::Glob::glob(path, paths, options);
+	Poco::File literal(path);
+	if (literal.exists())
+		paths.insert(path);
+	else
+		Poco::Glob::glob(globPath, paths, options);
 	for (std::set<std::string>::const_iterator git(paths.begin()), end(paths.end()); git != end; ++git)
 	{
 		Poco::Path p(*git);

@@ -1,0 +1,25 @@
+module JNVDES100A {
+  module VDES {
+    enum FrameDirection { UP, DOWN };
+    struct FrameV2 {
+      unsigned long schema_version;
+      unsigned long long sequence;
+      unsigned long long timestamp_ns;
+      FrameDirection direction;
+      octet priority;
+      octet channel;
+      unsigned short slot;
+      octet slot_count;
+      unsigned short slot_increment;
+      octet reservation_count;
+      boolean keep_slot;
+      string access_scheme;
+      string family;
+      string primitive;
+      string source_layer;
+      string target_layer;
+      sequence<octet> payload;
+      sequence<string> trace;
+    };
+  };
+};
