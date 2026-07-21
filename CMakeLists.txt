@@ -87,6 +87,7 @@ set(MYIOT_DEPS_DIR
 
 option(MYIOT_ENABLE_OPENTELEMETRY "Enable OpenTelemetry C++ integration targets" OFF)
 option(MYIOT_ENABLE_OPENTELEMETRY_BOOTSTRAP "Download and build official OpenTelemetry C++ when it is not available locally" ON)
+option(MYIOT_ENABLE_FASTDDS_BOOTSTRAP "Download and build Fast-DDS dependencies when they are not available" ON)
 option(MYIOT_BOOTSTRAP_SHOW_PROGRESS "Stream third-party download/build/install progress live in the configure output" ON)
 
 set(MYIOT_OPENTELEMETRY_VERSION "v1.26.0" CACHE STRING "Official OpenTelemetry C++ tag to bootstrap when missing")
@@ -121,6 +122,16 @@ set(MYIOT_POCO_PACKAGE_VERSION "1.11.6" CACHE STRING "Official Poco package vers
 set(MYIOT_POCO_SOURCE_DIR
     "${MYIOT_DEPS_DIR}/Poco"
     CACHE PATH "Directory used to download the official Poco source tree")
+
+set(MYIOT_FASTDDS_VERSION "v2.6.11" CACHE STRING "Fast-DDS tag used by the VDES runtime")
+set(MYIOT_FASTCDR_VERSION "v1.0.28" CACHE STRING "Fast-CDR tag paired with Fast-DDS")
+set(MYIOT_FOONATHAN_MEMORY_VERSION "v0.7-1" CACHE STRING "foonathan-memory tag paired with Fast-DDS")
+set(JNVDES_FASTDDS_ROOT "/data/petalinux/deps/install/fastdds-2.6.11-aarch64"
+    CACHE PATH "Fast-DDS installation prefix")
+set(MYIOT_FASTDDS_SOURCE_ROOT "/data/petalinux/deps/src"
+    CACHE PATH "Server-side source cache for Fast-DDS dependencies")
+set(MYIOT_FASTDDS_BUILD_ROOT "/data/petalinux/deps/build"
+    CACHE PATH "Server-side build cache for Fast-DDS dependencies")
 set(MYIOT_POCO_COMPONENTS
     Foundation
     XML
@@ -159,14 +170,7 @@ include(MyIoTThirdPartyCommon)
 include(MyIoTOpenSSL)
 include(MyIoTOpenTelemetry)
 include(MyIoTPoco)
-
-set(JNVDES_FASTDDS_ROOT "/data/petalinux/deps/install/fastdds-2.6.11-aarch64"
-    CACHE PATH "Shared Fast-DDS ARM64 installation prefix")
-list(PREPEND CMAKE_PREFIX_PATH "${JNVDES_FASTDDS_ROOT}")
-set(fastrtps_DIR "${JNVDES_FASTDDS_ROOT}/share/fastrtps/cmake" CACHE PATH "Fast-DDS package directory")
-set(fastcdr_DIR "${JNVDES_FASTDDS_ROOT}/lib/cmake/fastcdr" CACHE PATH "Fast-CDR package directory")
-set(foonathan_memory_DIR "${JNVDES_FASTDDS_ROOT}/lib/foonathan_memory/cmake" CACHE PATH "foonathan-memory package directory")
-find_package(fastrtps CONFIG REQUIRED)
+include(MyIoTFastDDS)
 install(DIRECTORY "${JNVDES_FASTDDS_ROOT}/lib/"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}
     FILES_MATCHING PATTERN "*.so*")

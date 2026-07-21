@@ -41,15 +41,27 @@ WebTunnel。七层协议分别编译成可独立替换的 Bundle，相邻层通�
 工程源码：
 
 ```text
-/data/petalinux/projects/jnvdes100a_vdes
+/data/petalinux/projects/jnveds
 ```
 
 使用共享 PetaLinux 2022.1 SDK，不为每个项目复制工具链：
 
 ```bash
-cd /data/petalinux/projects/jnvdes100a_vdes
+cd /data/petalinux/projects/jnveds
 ./scripts/build-petalinux.sh
 ```
+
+Fast-DDS 依赖固定为 Fast-DDS 2.6.11、Fast-CDR 1.0.28 和
+foonathan-memory 0.7-1。CMake 优先复用服务器共享安装：
+
+```text
+/data/petalinux/deps/install/fastdds-2.6.11-aarch64
+```
+
+共享安装不存在时，`cmake/MyIoTFastDDS.cmake` 会调用
+`cmake/MyIoTFastDDSBootstrap.cmake`，依次下载并交叉编译三项依赖。下载源码和
+构建缓存只保存在服务器 `/data/petalinux/deps/src` 与
+`/data/petalinux/deps/build`，不进入本地工程目录或 Git 仓库。
 
 ARM64 安装产物：
 
